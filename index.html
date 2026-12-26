@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TV test</title>
+<style>
+  body { background:#10243a; color:#fff; font:28px sans-serif; margin:40px; }
+  button { font-size:32px; padding:16px 40px; }
+  button:focus { outline:6px solid #ffd23f; }
+  video { width:480px; height:270px; background:#000; display:block; margin:20px 0; }
+  li { margin:4px 0; }
+</style>
+</head>
+<body>
+<h1>TV test</h1>
+<button id="go" autofocus>Start test</button>
+<video id="v" autoplay playsinline></video>
+<p id="status">Press Start. You should see a moving number and hear a tone.</p>
+<ul id="info"></ul>
+<script>
+function note(text) {
+  var li = document.createElement('li');
+  li.textContent = text;
+  document.getElementById('info').appendChild(li);
+}
+function yn(x) { return x ? 'yes' : 'no'; }
+var status = document.getElementById('status');
+
+note('WebRTC: ' + yn(window.RTCPeerConnection));
+note('MediaSource H.264 + AAC: ' + yn(window.MediaSource &&
+  MediaSource.isTypeSupported('video/mp4; codecs="avc1.42E01E, mp4a.40.2"')));
+note('HLS: ' + yn(document.createElement('video')
+  .canPlayType('application/vnd.apple.mpegurl')));
+note('WebSocket: ' + yn(window.WebSocket));
+note(navigator.userAgent);
+
+document.getElementById('go').onclick = function () {
+  this.disabled = true;
+  try {
+    var canvas = document.createElement('canvas');
+    canvas.width = 640; canvas.height = 360;
+    var g = canvas.getContext('2d'), n = 0;
+    setInterval(function () {
+      g.fillStyle = '#2a6f97'; g.fillRect(0, 0, 640, 360);
+      g.fillStyle = '#fff'; g.font = '120px sans-serif';
+      g.fillText(++n, 220, 220);
+    }, 100);
+
+    var Ctx = window.AudioContext || window.webkitAudioContext;
+    var audio = new Ctx();
+    var tone = audio.createOscillator();
+    var volume = audio.createGain();
+    var out = audio.createMediaStreamDestination();
+    volume.gain.value = 0.15;
+    tone.connect(volume); volume.connect(out);
+    tone.start();
+
+    var stream = canvas.captureStream(10);
+    stream.addTrack(out.stream.getAudioTracks()[0]);
+
+    var a = new RTCPeerConnection(), b = new RTCPeerConnection();
+    var video = document.getElementById('v');
+    a.onicecandidate = function (e) { if (e.candidate) b.addIceCandidate(e.candidate); };
+    b.onicecandidate = function (e) { if (e.candidate) a.addIceCandidate(e.candidate); };
+    b.ontrack = function (e) { video.srcObject = e.streams[0]; };
+    stream.getTracks().forEach(function (t) { a.addTrack(t, stream); });
+
+    a.createOffer()
+      .then(function (offer) {
+        return a.setLocalDescription(offer)
+          .then(function () { return b.setRemoteDescription(offer); });
+      })
+      .then(function () { return b.createAnswer(); })
+      .then(function (answer) {
+        return b.setLocalDescription(answer)
+          .then(function () { return a.setRemoteDescription(answer); });
+      })
+      .catch(function (err) { status.textContent = 'Failed: ' + err.message; });
+
+    status.textContent = 'Running. Do you see the number counting and hear the tone?';
+  } catch (err) {
+    status.textContent = 'Failed: ' + err.message;
+  }
+};
+</script>
+</body>
+</html>
